@@ -1,0 +1,38 @@
+<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TRADER AI</title><link rel="manifest" href="/manifest.json" crossorigin="use-credentials"><link rel="apple-touch-icon" href="/icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#101418">
+<script src="https://cdn.jsdelivr.net/npm/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<style>body{margin:0;background:#101418;color:#e6eaee;font:15px system-ui}main{max-width:900px;margin:auto;padding:12px}section{border-top:1px solid #2a323a;padding:12px 0}
+input,select,button{background:#1b2229;color:inherit;border:1px solid #333d47;border-radius:6px;padding:10px;margin:3px;font:inherit}.g{color:#2ecc8f}.r{color:#f0616d}#sig{font-size:48px;font-weight:700}pre{white-space:pre-wrap;font:inherit;overflow-x:auto}</style>
+<main><h2>TRADER AI <button onclick="lang()">AR / EN</button></h2>
+<section><input id="s" value="BTCUSDT" list="l" dir="ltr"><datalist id="l"><option>BTCUSDT<option>ETHUSDT<option>AAPL<option>EUR/USD</datalist>
+<select id="tf"><option>1m<option>5m<option>15m<option selected>1h<option>4h<option>1d</select>
+<button id="ba" onclick="run()"></button><button id="bb" onclick="bt()"></button>
+<div id="sig">—</div><div id="chart" dir="ltr"></div><pre id="out"></pre></section>
+<section><h3 id="hp"></h3><input id="amt" type="number" value="1000"><button class="g" onclick="order(1)">BUY</button><button class="r" onclick="order(-1)">SELL</button><button id="br" onclick="reset()"></button><div id="acc"></div></section>
+<section><h3 id="hi"></h3><label><span id="up"></span><input type="file" accept="image/*" onchange="see(this)"></label><br><label><span id="cam"></span><input type="file" accept="image/*" capture="environment" onchange="see(this)"></label><pre id="vis"></pre></section></main>
+<script>
+let L='ar',last,series;const $=i=>document.getElementById(i);
+const T={ar:{ba:'تحليل / UPDATE',bb:'اختبار تاريخي',hp:'الحساب التجريبي',br:'إعادة ضبط',hi:'تحليل صورة شارت',up:'رفع صورة ',cam:'الكاميرا '},en:{ba:'Analyze / UPDATE',bb:'Backtest',hp:'Paper account',br:'Reset',hi:'Chart image analysis',up:'Upload ',cam:'Camera '}};
+function labels(){for(const k in T[L])$(k).textContent=T[L][k]}
+function lang(){L=L=='ar'?'en':'ar';document.documentElement.dir=L=='ar'?'rtl':'ltr';labels()}
+async function api(u,o){const r=await fetch(u,o),j=await r.json().catch(()=>({}));if(!r.ok)throw Error(typeof j.detail=='string'?j.detail:'Error '+r.status);return j}
+const q=()=>`symbol=${encodeURIComponent($('s').value)}&tf=${$('tf').value}`,f=n=>n==null?'—':+n.toFixed(5);
+const stats=h=>`trades ${h.trades} | win ${h.win_rate??'—'}% | net ${h.net}% | maxDD ${h.max_dd}% | PF ${h.profit_factor??'—'}`;
+async function run(){$('out').textContent='…';$('sig').textContent='—';last=null;series?.setData([]);try{const a=await api('/api/analyze?'+q());last={...a,symbol:$('s').value.toUpperCase()};
+$('sig').textContent=a.signal;$('sig').className=a.signal=='BUY'?'g':a.signal=='SELL'?'r':'';
+if(!series&&window.LightweightCharts)series=LightweightCharts.createChart($('chart'),{height:280,autoSize:true,layout:{background:{color:'#101418'},textColor:'#aab'},timeScale:{timeVisible:true}}).addCandlestickSeries();series?.setData(a.candles);
+$('out').textContent=`Confidence ${a.confidence}% (signal strength, not win odds)\nPrice ${f(a.price)} | RSI ${a.rsi}\nS ${f(a.support)} | R ${f(a.resistance)}\nSL ${f(a.sl)} | TP ${f(a.tp)}\n${a.reasons.join('\n')}\n\nOut-of-sample: ${stats(a.history)}\n${a.source} — ${new Date(a.updated*1000).toLocaleString()}`;load()}catch(e){$('out').textContent=e.message}}
+async function bt(){$('out').textContent='…';try{const b=await api('/api/backtest?'+q());$('out').textContent=Object.entries(b.test).map(([n,h])=>n+': '+stats(h)).join('\n')}catch(e){$('out').textContent=e.message}}
+async function act(u,o){try{await api(u,o);await load()}catch(e){alert(e.message)}}
+function order(side){const sym=$('s').value.toUpperCase(),ai=last&&last.symbol==sym&&last.signal==(side>0?'BUY':'SELL');act('/api/order',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({symbol:sym,side,amount:+$('amt').value,sl:ai?last.sl:null,tp:ai?last.tp:null,source:ai?'ai':'manual'})})}
+function reset(){const v=prompt('Balance',10000);if(v)act('/api/reset?start='+encodeURIComponent(v),{method:'POST'})}
+async function load(){const a=await api('/api/account'),el=$('acc');el.innerHTML='';const p=t=>{const e=document.createElement('pre');e.textContent=t;el.append(e);return e};
+p(`Balance ${a.balance.toFixed(2)} | P&L ${a.total_pnl.toFixed(2)} | Win ${a.win_rate??'—'}% | AI ${a.ai_win_rate??'—'}%\nCurve: ${a.curve.slice(-10).map(x=>x.toFixed(0)).join(' > ')}`);
+a.open.forEach(t=>{const e=p(`${t.symbol} ${t.side>0?'BUY':'SELL'} @${f(t.entry)} P&L ${f(t.pnl)} `),b=document.createElement('button');b.textContent='✕';b.onclick=()=>act('/api/close/'+t.id,{method:'POST'});e.append(b)});
+p(a.closed.map(t=>`${t[0]} ${t[1]>0?'BUY':'SELL'} ${f(t[2])} > ${f(t[3])} : ${t[4].toFixed(2)} (${t[5]})`).join('\n'));
+p(a.log.map(x=>`${new Date(x[0]*1000).toLocaleString()} ${x[1]} ${x[2]} ${x[3]} ${x[5]}%`).join('\n'))}
+async function shrink(file){const u=URL.createObjectURL(file),m=new Image();m.src=u;try{await m.decode()}catch(e){throw Error(L=='ar'?'المتصفح ما يقدر يفتح الصورة. ارفعها JPG أو PNG':'Cannot open image. Use JPG or PNG')}
+const k=Math.min(1,1600/Math.max(m.width,m.height)),c=document.createElement('canvas');c.width=m.width*k;c.height=m.height*k;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(m,0,0,c.width,c.height);URL.revokeObjectURL(u);return new Promise(r=>c.toBlob(r,'image/jpeg',.85))}
+async function see(i){if(!i.files[0])return;$('vis').textContent='…';try{const d=new FormData();d.append('file',await shrink(i.files[0]),'chart.jpg');$('vis').textContent=(await api('/api/vision?lang='+L,{method:'POST',body:d})).report}catch(e){$('vis').textContent=e.message}i.value=''}
+labels();load();
+</script></html>
